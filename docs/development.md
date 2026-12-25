@@ -15,6 +15,7 @@ All of the tracking is in a C++ library (`liblh`), separate from the SteamVR dri
 - `lhcapture` records your devices' raw data. While it's recording, you can type a note and press enter to mark the time.
 - `lhtool session FILE.lhraw` replays a recording through the whole tracking and prints what happened (`--trace OUT.jsonl` for every pose).
 - `lhtool stats` shows per device data rates, `lhtool haptics SERIAL` tests a controller's vibration, `lhtool configs DIR` saves every connected device's config to `DIR`.
+- `lhtool sensors FILE.lhraw` (or `live`) prints the [Sensor check](overlay.md#sensor-check) for every device in a recording.
 - `lhviz` is a 3D viewer that runs its own tracking without SteamVR.
 - `openhouse-viewer` shows the running driver's status and log in a window.
 

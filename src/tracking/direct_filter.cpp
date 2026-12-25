@@ -255,6 +255,7 @@ bool DirectFilter::Update(const std::vector<Residual>& res, const Mat& R, Eigen:
     lastWorstSigma = std::max(lastWorstSigma, sigma);
     lastOutliers += gateSigma > 0 && sigma > gateSigma;
   }
+  if (gate) lastGated.clear();
   if (gate && gateSigma > 0 && m >= 4) {
     // Rows of the last residual block are not optical (normalizers): never gated.
     auto& keep = keptRows_;
@@ -281,6 +282,10 @@ bool DirectFilter::Update(const std::vector<Residual>& res, const Mat& R, Eigen:
       PHt.noalias() = Ppred * H.transpose();
       S.noalias() = H * PHt + gatedR;
       gatedRows += uint64_t(outliers);
+      for (int i = 0, kept = 0; i < m; ++i) {
+        if (kept < k && keep[size_t(kept)] == i) ++kept;
+        else lastGated.push_back(i);
+      }
     }
   }
   const Mat& Rk = gatedR.size() ? gatedR : R;

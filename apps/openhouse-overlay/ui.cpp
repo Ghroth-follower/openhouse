@@ -221,7 +221,7 @@ Ui::Ui(int port) : client_(port) {
     // the VRChat step, with its data in, or still waiting past the minute
     if (p == "estimation-setup-vrchat") setupStep_ = 1, setupMode_ = 0, setupOpen_ = true;
     if (p == "estimation-setup-waiting") setupStep_ = 1, setupMode_ = 0, setupOpen_ = true, setupWaitFrom_ = 1;
-    page_ = p.rfind("estimation", 0) == 0 ? Page::Estimation : p == "devices" ? Page::Devices : p == "bases" ? Page::Bases : p == "dongles" ? Page::Dongles : p == "map" ? Page::Map
+    page_ = p.rfind("estimation", 0) == 0 ? Page::Estimation : p == "devices" ? Page::Devices : p == "sensors" ? Page::Sensors : p == "bases" ? Page::Bases : p == "dongles" ? Page::Dongles : p == "map" ? Page::Map
           : p == "settings" ? Page::Settings : p == "debug" ? Page::Debug : p == "about" ? Page::About : Page::Overview;
   }
 }
@@ -320,6 +320,7 @@ void Ui::Draw(float width, float height) {
   switch (page_) {
     case Page::Overview: Overview(); break;
     case Page::Devices: Devices(); break;
+    case Page::Sensors: Sensors(); break;
     case Page::Estimation: Estimation(); break;
     case Page::Bases: Bases(); break;
     case Page::Dongles: Dongles(); break;
@@ -367,6 +368,7 @@ void Ui::Sidebar(float height) {
   using lh::ui::Icon;
   struct Item { Page page; const char* label; Icon icon; };
   const Item items[] = {{Page::Overview, TR("Overview"), Icon::Overview},   {Page::Devices, TR("Devices"), Icon::Tracker},
+                        {Page::Sensors, TR("Sensor check"), Icon::Sensors},
                         {Page::Bases, TR("Base stations"), Icon::BaseStation}, {Page::Dongles, TR("Dongles"), Icon::Dongle},
                         {Page::Map, TR("Room map"), Icon::Map},           {Page::Estimation, TR("Tracker estimation"), Icon::Body},
                         {Page::Settings, TR("Settings"), Icon::Settings}, {Page::Debug, TR("Debug"), Icon::Debug},
@@ -868,6 +870,7 @@ void Ui::Devices() {
     ImGui::EndDisabled();
   }
   ImGui::SeparatorText(TR("Light"));
+  if (BigButton(TR("Check its sensors"))) page_ = Page::Sensors;
   if (d->coverage.empty()) ImGui::TextDisabled(TR("None"));
   for (const auto& c : d->coverage) {
     const bool used = std::find(d->bases.begin(), d->bases.end(), c.base) != d->bases.end();
@@ -878,6 +881,11 @@ void Ui::Devices() {
     ImGui::TextUnformatted(used ? BaseName(s, c.base).c_str() : lh::i18n::Fmt(TR("%s (unused)"), BaseName(s, c.base).c_str()).c_str());
   }
   ImGui::EndChild();
+}
+
+void Ui::Sensors() {
+  Title(TR("Sensor check"), lh::ui::Icon::Sensors);
+  sensorPage_.Draw(client_, now_, &selectedDevice_, DeviceName, [this](const std::string& text, bool error) { Toast(text, error); });
 }
 
 void Ui::SetBaseChannel(BaseChannelChange change, bool automatic) {

@@ -39,6 +39,22 @@ inline int SlotToGiveUp(const double lastUsed[4], double now) {
   return now - lastUsed[slot] > kSlotDark ? slot : 0;
 }
 
+// What the filter did with a sweep's hits, for the sensor diagnostics (runtime/sensor_diagnostics.hpp).
+struct FrameOutcome {
+  enum class Fate {
+    Used,
+    Outlier,  // contradicted the other sensors or the pose
+    Grazing,  // the light came in too flat
+    Refused,  // the whole sweep was refused
+  };
+  struct Sample {
+    int sensor = 0;
+    Fate fate = Fate::Used;
+    double error = 0;  // measured less predicted angle after the update, rad; NaN: not known
+  };
+  std::vector<Sample> samples;
+};
+
 class LighthouseDirect {
  public:
   static constexpr double kSaturatedJerkScale = 10;  // process noise while the accelerometer saturates
@@ -94,6 +110,8 @@ class LighthouseDirect {
   };
   bool OnFrame(const OpticalFrame&);
   bool OnFrame(const OpticalFrame&, RecoveryEvidence*);
+  // Diagnostics only: OnFrame adds what became of each hit here, until set to null.
+  void SetOutcome(FrameOutcome* outcome) { outcome_ = outcome; }
   // Consume inertial data while optical data is unavailable. This is an explicit
   // fallback policy, not the original CImuOnlyTracker implementation.
   bool AdvanceInertial(double time);
@@ -197,6 +215,7 @@ class LighthouseDirect {
   TrackedObjectModel model_;
   std::array<int, 32> sensorIndex_;  // immutable channel map in the IMU frame
   direct::DirectFilter filter_;
+  FrameOutcome* outcome_ = nullptr;
   std::vector<direct::Residual> imuResiduals_;
   direct::Mat imuNoise_;
   struct Base { BaseConfig config; BaseDynamicState dynamic; };

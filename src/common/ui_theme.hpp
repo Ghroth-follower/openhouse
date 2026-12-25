@@ -75,6 +75,7 @@ enum class Icon {
   Timing,    // a stopwatch: ring, crown, one hand
   Body,      // a person: head, arms out and legs apart
   Check,     // a tick
+  Sensors,   // a device's outline with light sensors on it, one lit
   Next       // a right-facing chevron
 };
 
@@ -179,6 +180,13 @@ inline void DrawIcon(ImDrawList* dl, Icon icon, ImVec2 c, float s, ImU32 col) {
         dl->AddLine(ImVec2(c.x + std::cos(a) * h * 0.62f, c.y + h * 0.1f + std::sin(a) * h * 0.62f),
                     ImVec2(c.x + std::cos(a) * h * 0.9f, c.y + h * 0.1f + std::sin(a) * h * 0.9f), col, th * 1.4f);
       }
+      break;
+    case Icon::Sensors:
+      dl->AddRect(P(-0.75f, -0.75f), P(0.75f, 0.75f), col, h * 0.4f, 0, th);
+      dl->AddCircle(P(-0.3f, -0.3f), h * 0.15f, col, 0, th);
+      dl->AddCircle(P(-0.3f, 0.3f), h * 0.15f, col, 0, th);
+      dl->AddCircle(P(0.3f, 0.3f), h * 0.15f, col, 0, th);
+      dl->AddCircleFilled(P(0.3f, -0.3f), h * 0.24f, col);
       break;
     case Icon::Wire:
       dl->AddRect(P(-0.35f, -0.45f), P(0.35f, 0.1f), col, th, 0, th);

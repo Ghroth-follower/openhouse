@@ -1,5 +1,6 @@
 #include "telemetry_client.hpp"
 
+#include "common/sensor_report_json.hpp"
 #include "common/tracker_names.hpp"
 
 #include <nlohmann/json.hpp>
@@ -183,6 +184,12 @@ void TelemetryClient::Handle(const std::string& line) {
     if (const auto st = j.find("settings"); st != j.end() && st->is_object()) s.settingsJson = st->dump();
     state_ = std::move(s);
     haveState_ = true;
+  } else if (type == "sensors") {
+    try {
+      sensors_ = lh::telemetry::ParseSensorReport(j);
+      ++sensorReports_;
+    } catch (const json::exception&) {  // not what this version knows: no report
+    }
   } else if (type == "reply") {
     Reply r;
     r.id = j.value("id", 0ull);

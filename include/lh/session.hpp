@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "lh/log_level.hpp"
+#include "lh/sensor_report.hpp"
 #include "lh/types.hpp"
 
 namespace lh {
@@ -328,6 +329,15 @@ class Session {
   // Monotonic host time the poses refer to (steady clock seconds for live sessions).
   virtual double HostNow() const = 0;
   virtual std::vector<SessionEvent> PollEvents() = 0;
+
+  // What each light sensor of a device sees (lh/sensor_report.hpp). The first call starts looking, later ones
+  // add up from there; restart begins anew. Costs a little per sweep until StopDiagnosing. Nothing for an
+  // unknown device, or one that hasn't given its configuration yet.
+  virtual std::optional<SensorReport> DiagnoseSensors(const std::string& serial, bool restart = false) {
+    (void)serial; (void)restart;
+    return std::nullopt;
+  }
+  virtual void StopDiagnosing(const std::string& serial) { (void)serial; }
 
   // Enable/disable a device by serial. Disabled devices produce no poses, input or
   // room-map contributions. Persisted in the settings file when there is one.

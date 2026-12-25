@@ -55,6 +55,9 @@
 //   {"type":"command","id":N,"cmd":"updateRadio","receiver":"<dongle serial>/<slot>"}   over the air, once it's on
 //   {"type":"command","id":N,"cmd":"holdDongle","receiver":"<dongle serial>","seconds":S}   the driver lets go of
 //       that dongle for S s (0: takes it back), so openhouse-updater has it to itself while writing its firmware
+//   {"type":"command","cmd":"sensors","serial":"LHR-...","on":B,"restart":B}   what each of a device's light
+//       sensors sees: no reply, but {"type":"sensors",...} to this client ten times a second, for 5 s after the
+//       last such command (common/sensor_report_json.hpp has the fields). "restart" begins the count anew.
 // and get {"type":"reply","id":N,"ok":B,"error":"..."} back. Under SteamVR "set" writes the
 // settings page's value (kept); elsewhere it lasts for the session.
 //

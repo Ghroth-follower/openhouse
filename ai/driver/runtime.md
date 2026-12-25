@@ -170,3 +170,19 @@ No SteamVR database files are modified. There is no learned-DB persistence yet.
 These limitations are requirements still open for the requested faithful rewrite,
 not optional future tracking improvements. The available frontend is diagnostic,
 not a declaration that the complete reverse-engineering project is finished.
+
+## Sensor check (`runtime/sensor_diagnostics.hpp`)
+
+Per-sensor health for the overlay's Sensor check page and `lhtool sensors`. `Session::DiagnoseSensors(serial)`
+attaches a `SensorDiagnostics` to the device's tracker; `DeviceTracker::HandleDiagnosed` then hands it every sweep with
+`FrameOutcome` (what the filter did with each hit). It only observes: `SensorDiagnosticsReplay.WatchingDoesNotChangeTheTracking`
+compares every pose with it on and off.
+
+* A missed sweep counts against a sensor only if it faced the base station (within 60 degrees), was inside the
+  base station's view and 6 m, the device turned slower than 3 rad/s and 3 other sensors were lit by the same sweep.
+* "Dead" needs 300 such sweeps from 4 of 64 directions; lying still, a covered sensor stays "untested".
+* A worn tracker's sensors on the body side read "weak" (8-30 % in `lh2-five-devices`): light alone can't tell that
+  from a failing sensor, so the page says to take it off.
+* 2.0 devices report no pulse width (`disambiguator_sob.cpp` makes it up), so there is no brightness for them.
+* Telemetry: `{"cmd":"sensors"}` with a 5 s lease, 10 Hz, 25-40 KB a message, only to the client that asked.
+* The page's 3D model is the render model in the user's own SteamVR (`apps/openhouse-overlay/device_model.cpp`).

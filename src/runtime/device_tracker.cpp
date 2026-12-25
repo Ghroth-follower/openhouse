@@ -354,7 +354,11 @@ void DeviceTracker::Process() {
   ImuSample imu;
   while (source_.PopImu(&imu)) { filter_->OnImu(imu); ++lightDiag_.imu; }
   OpticalFrame frame;
-  while (source_.PopFrame(&frame)) { ++framesHandled_; HandleFrame(frame); }
+  while (source_.PopFrame(&frame)) {
+    ++framesHandled_;
+    if (diagnostics_) HandleDiagnosed(frame);
+    else HandleFrame(frame);
+  }
   // Without light the filter runs on the IMU up to `inertialLag_` behind the newest
   // sample. Stock keeps it 20 ms behind because its output is the filter state; ours
   // predicts to now from the queued IMU (UpdateOutput), so the filter can wait for
@@ -436,6 +440,32 @@ void DeviceTracker::DropForeignSweeps(OpticalFrame* f) {
     if (!dropSample[i]) kept.push_back(f->samples[i]);
   f->samples = std::move(kept);
   foreignSweepSamples_ += dropped;
+}
+
+void DeviceTracker::HandleDiagnosed(const OpticalFrame& frame) {
+  FrameOutcome outcome;
+  filter_->SetOutcome(&outcome);
+  HandleFrame(frame);
+  filter_->SetOutcome(nullptr);
+  // The device in this base station's frame: the filter's own, else through the room.
+  std::optional<Eigen::Isometry3d> baseFromImu;
+  double turnRate = 0;
+  const uint32_t primary = filter_->BaseSerial(0);
+  if (primary && filter_->Time() - filter_->LastOpticalTime() < 0.25) {
+    const auto& x = filter_->Filter().x;
+    turnRate = Eigen::Vector3d(x[13], x[14], x[15]).norm();
+    if (frame.baseSerial == primary) baseFromImu = BaseFromImu(x);
+    else
+      for (const auto& alt : filter_->AltEstimates())
+        if (alt.serial == frame.baseSerial) baseFromImu = alt.altFromPrimary * BaseFromImu(x);
+    if (!baseFromImu) {
+      const RoomBase *from = room_->Base(primary), *to = room_->Base(frame.baseSerial);
+      if (from && to) baseFromImu = to->worldFromBase.inverse() * from->worldFromBase * BaseFromImu(x);
+    }
+  }
+  const auto base = bases_.find(frame.baseSerial);
+  const bool lh2 = base != bases_.end() ? base->second.first.model != 1 : frame.nominalSyncWidth == 0;
+  diagnostics_->OnFrame(frame, outcome, baseFromImu, turnRate, lh2);
 }
 
 void DeviceTracker::HandleFrame(const OpticalFrame& incoming) {

@@ -8,6 +8,7 @@
   - [Pages](#pages)
     - [Overview](#overview)
     - [Devices](#devices)
+    - [Sensor check](#sensor-check)
     - [Base stations](#base-stations)
       - [Power and channels over Bluetooth](#power-and-channels-over-bluetooth)
     - [Dongles](#dongles)
@@ -36,6 +37,30 @@ Trackers can also be **named** here (for example _Waist_, _Left foot_): **Rename
 The body roles are set on the [Tracker estimation](#tracker-estimation) page.
 
 <img src="../images/overlay-devices.png" alt="Devices" width="720">
+
+### Sensor check
+Shows a device's 3D model with every light sensor on it, to find broken, covered or badly lit ones. Pick the device at the top (or press **Check its sensors** on the Devices page), take it off, and turn it slowly in every direction until the bar at the bottom is full.
+
+<img src="../images/overlay-sensor-check.png" alt="Sensor check" width="720">
+
+- **The model** turns with the device. The squares around it are your base stations, in the direction their light comes from, and the lines are the light each sensor gets now. Drag to turn it, scroll to zoom, double-click to reset, click a sensor to select it. A dashed line is light the selected sensor should get but doesn't. The menu in the corner colours the sensors by state, base stations now, hit rate or error
+- **Sensors**: every sensor's state, the base stations lighting it now, how many of the sweeps it should see it does (**Hit rate**), how far off its hits are (**Error**) and how many the tracking left out. Select one to see each base station separately: the angle and the direction its light comes in from, and the reason when there is none. Hover the base station's name for the two sweep planes
+- **Base stations**: the same per base station, over the whole device
+- **Save report** writes everything to a spreadsheet in the bug report folder in your Documents
+
+| State | Meaning |
+| --- | --- |
+| Good | Sees the light it should |
+| Partly covered | Fine from some directions, not from others: something was in the way |
+| Weak | Misses far more than the other sensors from everywhere: covered, dirty or failing |
+| No signal | Faced base stations from at least 4 directions and saw nothing while the sensors around it did. Probably broken, if nothing covers it |
+| Reflections | Gets light while facing away from the base station: something shiny in the room |
+| Inaccurate | Its light doesn't fit the other sensors': reflections, a damaged cover or a sensor out of place |
+| Not tested | Hasn't faced a base station long enough yet |
+
+Your hand or body covers sensors too, so test again held differently before you blame the hardware. Devices tracked by 2.0 base stations don't report how bright the light is, so its quality is judged by the hit rate and the error. With 1.0 base stations you also get the pulse width.
+
+The model comes from your SteamVR install. Without one, a rough shape around the sensors is drawn.
 
 ### Tracker estimation
 Keeps trackers that lose tracking, like when you're under a blanket or lying on them, and moves them with your body. Click **Enable** to turn it on. It tells you what it does first, then walks you through setting your tracker roles and your height.

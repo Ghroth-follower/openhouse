@@ -224,6 +224,7 @@ add_library(lh_runtime OBJECT
   src/runtime/mapped_input.cpp
   src/runtime/model_scale.cpp
   src/runtime/device_tracker.cpp
+  src/runtime/sensor_diagnostics.cpp
   src/runtime/room_solver.cpp
   src/runtime/session.cpp)
 set_target_properties(lh_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -429,6 +430,8 @@ if(LH_BUILD_VIEWER)
                      apps/openhouse-overlay/base_channels.cpp
                      apps/openhouse-overlay/openvr_runtime.cpp apps/openhouse-overlay/update_check.cpp
                      apps/openhouse-overlay/driver_check.cpp
+                     apps/openhouse-overlay/sensor_page.cpp apps/openhouse-overlay/device_view.cpp
+                     apps/openhouse-overlay/device_model.cpp src/runtime/model_scale.cpp
                      apps/openhouse-overlay/telemetry_client.cpp apps/openhouse-overlay/log_view.cpp
                      apps/openhouse-overlay/views.cpp src/common/nordic_dfu.cpp)
       target_include_directories(openhouse-overlay PRIVATE src ${OPENVR_INCLUDE_DIR})
@@ -621,8 +624,9 @@ if(LH_BUILD_TESTS)
     add_test(NAME openvr_driver COMMAND lh_openvr_host_test $<TARGET_FILE:driver_lighthouse>
       ${CMAKE_SOURCE_DIR}/tests/data/captures/session-20261016-142931Z-147083/input.lhraw 14)
   endif()
-  add_executable(lh_runtime_tests tests/runtime/test_runtime.cpp)
-  target_include_directories(lh_runtime_tests PRIVATE src tests)
+  add_executable(lh_runtime_tests tests/runtime/test_runtime.cpp tests/runtime/test_sensor_diagnostics.cpp
+                 apps/openhouse-overlay/device_model.cpp)
+  target_include_directories(lh_runtime_tests PRIVATE src tests apps/openhouse-overlay)
   target_compile_definitions(lh_runtime_tests PRIVATE LH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   if(LH_BUILD_USB)
     target_compile_definitions(lh_runtime_tests PRIVATE LH_TEST_USB=1)

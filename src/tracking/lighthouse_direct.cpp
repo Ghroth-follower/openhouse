@@ -577,7 +577,13 @@ bool LighthouseDirect::ApplyOpticalResiduals(const OpticalFrame& frame, const Ba
   double time = std::numeric_limits<double>::infinity();
   for (const auto& s : frame.samples) time = std::min(time, s.time + 0.5 * s.width);
   auto samples = Gather(frame.samples);
+  const auto gathered = outcome_ ? samples : std::vector<OpticalSample>();
   FilterOutliers(&samples, BaseDistance(filter_.x, slot));
+  constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
+  if (outcome_)  // far off the device's other hits
+    for (const auto& g : gathered)
+      if (std::none_of(samples.begin(), samples.end(), [&](const auto& s) { return s.sensor == g.sensor && s.axis == g.axis; }))
+        outcome_->samples.push_back({g.sensor, FrameOutcome::Fate::Outlier, kUnknown});
   if (samples.empty() || !PredictTo(time)) return false;
   const double dt = std::min(0.25, time - time_);
   filter_.ComputeProcessNoise(dt); filter_.Predict(dt, dt);
@@ -585,6 +591,7 @@ bool LighthouseDirect::ApplyOpticalResiduals(const OpticalFrame& frame, const Ba
   std::vector<Residual> residuals;
   std::vector<double> z, facing;
   std::vector<bool> sorted;
+  std::vector<int> reported;  // outcome_: each row's sensor
   residuals.reserve(samples.size() + 1);
   z.reserve(samples.size() + 1);
   facing.reserve(samples.size());
@@ -599,7 +606,10 @@ bool LighthouseDirect::ApplyOpticalResiduals(const OpticalFrame& frame, const Ba
     const double* point = model_.points[size_t(idx)].data();
     const double offset = s.time + 0.5 * s.width - time;
     const double cos = SensorNormalCosAngle(filter_.xLin, 0.0, point, model_.normals[size_t(idx)].data(), alt);
-    if (!(cos >= 0.3)) continue;
+    if (!(cos >= 0.3)) {
+      if (outcome_) outcome_->samples.push_back({s.sensor, FrameOutcome::Fate::Grazing, kUnknown});
+      continue;
+    }
     const int axis = s.axis;
     // LH2: a point outside the plane model's domain has no prediction; skip it.
     if (baseModel != 1 && !std::isfinite(SensorAngular(filter_.xLin, offset, point, axis, cal, alt, baseModel)))
@@ -609,6 +619,7 @@ bool LighthouseDirect::ApplyOpticalResiduals(const OpticalFrame& frame, const Ba
     };
     residuals.push_back({1, angular, angular});
     z.push_back(s.angle); facing.push_back(cos);
+    if (outcome_) reported.push_back(s.sensor);
     sorted.push_back((s.flags2 & kSampleSorted) != 0);
     referenced |= (s.flags2 & kSampleReferenced) != 0;
   }
@@ -675,6 +686,15 @@ bool LighthouseDirect::ApplyOpticalResiduals(const OpticalFrame& frame, const Ba
   const uint64_t gatedBefore = filter_.gatedRows;
   const bool ok = filter_.Update(residuals, R, Eigen::Map<Vec>(z.data(), m), true);
   filter_.frameGateOff = false;
+  if (outcome_) {
+    for (size_t i = 0; i < reported.size(); ++i) {
+      double predicted = kUnknown;
+      residuals[i].eval(ok ? filter_.x : filter_.xLin, &predicted);
+      const bool gated = std::find(filter_.lastGated.begin(), filter_.lastGated.end(), int(i)) != filter_.lastGated.end();
+      outcome_->samples.push_back({reported[i], !ok ? FrameOutcome::Fate::Refused : gated ? FrameOutcome::Fate::Outlier : FrameOutcome::Fate::Used,
+                                   z[i] - predicted});
+    }
+  }
   if (!ok) {
     if (recovery) recovery->rejectedRows = hits - int(filter_.gatedRows - gatedBefore);
     return false;

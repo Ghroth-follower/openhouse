@@ -3,6 +3,7 @@
 //   lhtool capture OUT.lhraw [SECONDS]   record raw HID reports from all devices
 //   lhtool stats [IN.lhraw | live SECONDS]  decode and print per-device statistics
 //   lhtool inputs [IN.lhraw | live SECONDS] print each device's controller input as it changes
+//   lhtool sensors IN.lhraw|live [...]      check every light sensor of each device (Sensor check)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -198,6 +199,8 @@ int Usage() {
           "        (Waist, Chest, Left/RightKnee, Foot, Ankle, Elbow, Wrist), body height (1.2-2.2 m, from the driver log's 'body height' line)\n"
           "        from --body-height\n"
           "      liblh session: shared room map, roles from device JSON, Index input; JSON Lines\n"
+          "  lhtool sensors IN.lhraw|live [--seconds N] [--room ROOM.json] [--steam-db DB.json|-]\n"
+          "      every light sensor of each device: hit rate, error, and whether it looks healthy\n"
           "  lhtool haptics SERIAL [--frequency HZ] [--amplitude 0..1] [--duration S] [--pulses N] [--capture OUT]\n"
           "      direct receiver vibration diagnostic; prints actual HID write results\n"
           "  lhtool configs OUT_DIR [SECONDS]\n"
@@ -585,6 +588,63 @@ int TrimCommand(int argc, char** argv) {
   return 0;
 }
 
+// What every light sensor of each device saw (lh/sensor_report.hpp), from a recording or live.
+// value scaled and printed, "-" for a negative one (none)
+std::string OrNone(double value, double scale, const char* format) {
+  char text[32];
+  snprintf(text, sizeof text, format, scale * value);
+  return value < 0 ? "-" : text;
+}
+
+// Every sensor of every device in a recording (or live), as openhouse-overlay's Sensor check page judges them.
+int Sensors(int argc, char** argv) {
+  lh::SessionOptions options;
+  options.saveRoomMap = false;
+  options.preinitDirectory = "-";
+  double seconds = 30;
+  const bool live = std::string(argv[2]) == "live";
+  if (!live) options.replayPath = argv[2];
+  options.replayRealtime = false;
+  for (int i = 3; i + 1 < argc; i += 2) {
+    const std::string a = argv[i];
+    if (a == "--seconds") seconds = atof(argv[i + 1]);
+    else if (a == "--room") options.roomMapPath = argv[i + 1];
+    else if (a == "--steam-db") options.steamDatabasePath = argv[i + 1];
+    else { fprintf(stderr, "sensors: unknown option %s\n", a.c_str()); return 2; }
+  }
+  auto session = lh::Session::Create(options);
+  std::string error;
+  if (!session->Start(&error)) { fprintf(stderr, "sensors: %s\n", error.c_str()); return 1; }
+  std::map<std::string, lh::SensorReport> reports;
+  const auto start = std::chrono::steady_clock::now();
+  while (live ? std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < seconds : !session->Finished()) {
+    for (const auto& u : session->Updates())
+      if (auto r = session->DiagnoseSensors(u.serial)) reports[u.serial] = std::move(*r);
+    session->PollEvents();
+    std::this_thread::sleep_for(std::chrono::milliseconds(live ? 100 : 2));
+  }
+  for (auto& [serial, r] : reports)
+    if (auto last = session->DiagnoseSensors(serial)) r = std::move(*last);
+  session->Stop();
+  for (const auto& [serial, r] : reports) {
+    printf("%s  %s  %.0f s of light, typical hit rate %s %%, error %s mrad\n", serial.c_str(), r.model.c_str(), r.seconds,
+           OrNone(r.typicalRate, 100, "%.0f").c_str(), OrNone(r.typicalError, 1000, "%.3f").c_str());
+    for (const auto& b : r.bases)
+      printf("  %s ch %-2s %s  %.2f m  hit rate %3s %%  error %s mrad  %u hits, %u left out, %u refused\n", b.serial.c_str(),
+             b.channel.c_str(), b.lh2 ? "2.0" : "1.0", b.distance, OrNone(b.total.Rate(), 100, "%.0f").c_str(), OrNone(b.total.error, 1000, "%.3f").c_str(), b.total.hits, b.total.outliers,
+             b.total.refused);
+    printf("  sensor verdict     rate  expected dirs clear bases    hits  left-out grazing refused behind  error  width\n");
+    for (const auto& s : r.sensors) {
+      int bases = 0;
+      for (const auto& l : s.links) bases += l.planes[0].hits + l.planes[1].hits > 0;
+      printf("  %6d %-10s %4s %% %8u %4d %5d %5d %7u %9u %7u %7u %6u %6s %6s\n", s.channel, lh::ToString(s.verdict), OrNone(s.total.Rate(), 100, "%.0f").c_str(),
+             s.total.expected, s.directions, s.clearDirections, bases, s.total.hits, s.total.outliers, s.total.grazing, s.total.refused, s.total.behind,
+             OrNone(s.total.error, 1000, "%.3f").c_str(), OrNone(s.total.width, 1e6, "%.2f").c_str());
+    }
+  }
+  return reports.empty() ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) return Usage();
   std::signal(SIGINT, Stop);
@@ -633,6 +693,7 @@ int main(int argc, char** argv) {
     for (const auto& [id, n] : sink.counts) printf("%s: %ld input reports\n", id.c_str(), n);
     return 0;
   }
+  if (cmd == "sensors" && argc >= 3) return Sensors(argc, argv);
   if (cmd == "stats" && argc >= 3) {
     StatsSink stats;
     if (std::string(argv[2]) == "live") {

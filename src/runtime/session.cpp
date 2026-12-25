@@ -207,6 +207,8 @@ class SessionImpl final : public Session, public InputSinkBase {
   bool Finished() const override { return finished_; }
   SessionSnapshot Snapshot() const override;
   std::vector<DeviceUpdate> Updates() const override;
+  std::optional<SensorReport> DiagnoseSensors(const std::string& serial, bool restart) override;
+  void StopDiagnosing(const std::string& serial) override;
   double HostNow() const override {
     std::lock_guard lock(mutex_);
     if (options_.replayPath.empty() && running_) now_ = std::max(now_, SteadyNow());
@@ -347,6 +349,7 @@ class SessionImpl final : public Session, public InputSinkBase {
     std::unique_ptr<DeviceTracker> tracker;
     std::optional<ControllerInputDecoder> input;
     Eigen::Isometry3d imuFromHead = Eigen::Isometry3d::Identity();
+    std::shared_ptr<SensorDiagnostics> diagnostics;  // DiagnoseSensors
     double clockOffset = 0;
     bool haveClock = false;
     bool attached = false;
@@ -2430,6 +2433,41 @@ std::vector<DeviceUpdate> SessionImpl::Updates() const {
     out.push_back(std::move(u));
   }
   return out;
+}
+
+std::optional<SensorReport> SessionImpl::DiagnoseSensors(const std::string& serial, bool restart) {
+  SensorReport out;
+  {
+    std::lock_guard lock(mutex_);
+    const auto found = devices_.find(serial);
+    if (found == devices_.end() || !found->second.tracker) return std::nullopt;
+    Device& d = found->second;
+    // Kept across a new tracker (room reset, reconnect), which is given it again here.
+    if (restart || !d.diagnostics) d.diagnostics = std::make_shared<SensorDiagnostics>(*d.tracker->ImuModel());
+    if (d.tracker->Diagnostics() != d.diagnostics) d.tracker->SetDiagnostics(d.diagnostics);
+    // This device's clock now. A replay's clocks only move with its data.
+    out = d.diagnostics->Report(d.haveClock ? now_ - d.clockOffset : 0, d.imuFromHead);
+    out.serial = serial;
+    out.model = d.info.model;
+    out.renderModel = d.info.renderModel;
+    const Pose head = ToPose(d.tracker->Output().worldFromImu * d.imuFromHead);
+    out.orientation = head.orientation;
+  }
+  const SessionSnapshot snap = Snapshot();
+  for (auto& b : out.bases) {
+    b.serial = BaseName(b.id);
+    for (const auto& s : snap.bases)
+      if (s.id == b.id) b.channel = s.channel;
+  }
+  return out;
+}
+
+void SessionImpl::StopDiagnosing(const std::string& serial) {
+  std::lock_guard lock(mutex_);
+  const auto found = devices_.find(serial);
+  if (found == devices_.end()) return;
+  found->second.diagnostics.reset();
+  if (found->second.tracker) found->second.tracker->SetDiagnostics(nullptr);
 }
 
 std::vector<SessionEvent> SessionImpl::PollEvents() {

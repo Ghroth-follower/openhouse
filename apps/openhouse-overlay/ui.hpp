@@ -17,6 +17,7 @@
 
 #include "base_channels.hpp"
 #include "log_view.hpp"
+#include "sensor_page.hpp"
 #include "telemetry_client.hpp"
 #include "views.hpp"
 #include "update_check.hpp"
@@ -49,10 +50,11 @@ class Ui {
   void SaveSettings() const;
 
  private:
-  enum class Page { Overview, Devices, Estimation, Bases, Dongles, Map, Settings, Debug, About };
+  enum class Page { Overview, Devices, Sensors, Estimation, Bases, Dongles, Map, Settings, Debug, About };
   void Sidebar(float height);
   void Overview();
   void Devices();
+  void Sensors();
   // Tracker estimation: covered trackers kept and moved with the body (holdCovered*, moveCovered*, body roles)
   void Estimation();
   void EstimationIntro();
@@ -133,6 +135,7 @@ class Ui {
   std::future<ChannelWriteResult> channelWrite_;
   double channelConfirmationDeadline_ = 0, channelConfirmationAfter_ = 0;
   viewer::LogView logs_;
+  SensorPage sensorPage_;
   viewer::Detail detail_ = viewer::Detail::Basic;
   UpdateCheck update_;
   Page page_ = Page::Overview;

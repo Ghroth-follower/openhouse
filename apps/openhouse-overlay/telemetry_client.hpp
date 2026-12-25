@@ -11,6 +11,7 @@
 
 #include "common/net.hpp"
 #include "lh/log_level.hpp"
+#include "lh/sensor_report.hpp"
 
 namespace openhouse::viewer {
 
@@ -134,6 +135,9 @@ class TelemetryClient {
   // its id (0 when not connected); its reply turns up in TakeReplies().
   uint64_t SendCommand(const std::string& json);
   std::vector<Reply> TakeReplies() { std::vector<Reply> out; out.swap(replies_); return out; }
+  // The last {"type":"sensors"} (asked for with the "sensors" command), and how many came so far.
+  const lh::SensorReport& Sensors() const { return sensors_; }
+  uint64_t SensorReports() const { return sensorReports_; }
   void ClearLogs() { logs_.clear(); }
   uint64_t LogsReceived() const { return received_; }
 
@@ -156,6 +160,8 @@ class TelemetryClient {
   uint64_t received_ = 0;
   uint64_t nextCommand_ = 1;
   std::vector<Reply> replies_;
+  lh::SensorReport sensors_;
+  uint64_t sensorReports_ = 0;
 };
 
 }  // namespace openhouse::viewer

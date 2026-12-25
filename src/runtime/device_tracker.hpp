@@ -29,6 +29,7 @@
 #include "lh/session.hpp"
 #include "room_map.hpp"
 #include "room_solver.hpp"
+#include "sensor_diagnostics.hpp"
 #include "tracking/lighthouse_direct.hpp"
 #include "tracking/tracking_source.hpp"
 
@@ -156,11 +157,15 @@ class DeviceTracker {
   }
   std::shared_ptr<const TrackedObjectModel> ImuModel() const { return imuModel_; }
   TrackingSource& Source() { return source_; }
+  // Every sweep from now on goes to these diagnostics too (null: none). Tracking is the same either way.
+  void SetDiagnostics(std::shared_ptr<SensorDiagnostics> diagnostics) { diagnostics_ = std::move(diagnostics); }
+  const std::shared_ptr<SensorDiagnostics>& Diagnostics() const { return diagnostics_; }
 
  private:
   friend struct DeviceTrackerTestAccess;  // deterministic health/recovery fault injection
   void ResetFilter();
   void HandleFrame(const OpticalFrame& frame);
+  void HandleDiagnosed(const OpticalFrame& frame);  // HandleFrame, for diagnostics_
   void OnAcquired();
   void SyncRoom();
   void CheckHealth();
@@ -182,6 +187,7 @@ class DeviceTracker {
   RoomMap* room_;
   TrackingSource source_;
   std::unique_ptr<LighthouseDirect> filter_;
+  std::shared_ptr<SensorDiagnostics> diagnostics_;  // SetDiagnostics
   std::array<double, 4> mixedScatter_{};  // SetMixedLightScatter
   std::map<uint32_t, std::pair<BaseConfig, BaseDynamicState>> bases_;
   std::optional<direct::DirectFilter> carry_;  // calibrated filter from the last track

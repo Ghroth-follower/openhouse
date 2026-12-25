@@ -138,6 +138,7 @@ bool StartUpdaterApp(const std::vector<std::string>& args) { return StartApp("op
 #include "lh/log_level.hpp"
 #include "lh/build_time.h"
 #include "lh/telemetry.hpp"
+#include "common/sensor_report_json.hpp"
 #include "lh/version.hpp"
 #include "lh/bug_report.hpp"
 #include "host_frame.hpp"
@@ -422,6 +423,13 @@ std::string RenderModel(const std::string& configured) {
   if (configured.rfind(kOld, 0) == 0) return "{indexcontroller}" + configured.substr(kOld.size());
   if (configured == "vr_tracker_vive_1_0") return "{htc}vr_tracker_vive_1_0";
   return configured;
+}
+
+// The render model a tracker's own configuration should have: HTC's 3.0 ships the 1.0's name.
+std::string TrackerRenderModel(const std::string& renderModel, bool htc, const std::string& model) {
+  // (RenderModel() has already put {htc} in front of a bare name.)
+  if (htc && EqualsNoCase(renderModel, "{htc}vr_tracker_vive_1_0") && model.rfind("VIVE Tracker 3.0", 0) == 0) return "{htc}vr_tracker_vive_3_0";
+  return renderModel;
 }
 
 struct DeviceStatic {
@@ -1004,10 +1012,8 @@ class Device : public ITrackedDeviceServerDriver {
         // of HTC's.
         const bool htc = HtcTracker();
         const std::string root = htc || info_.resourceRoot.empty() ? "htc" : info_.resourceRoot;
-        std::string renderModel = info_.renderModel.empty() ? "{htc}vr_tracker_vive_1_0" : info_.renderModel;
-        // (RenderModel() has already put {htc} in front of a bare name.)
-        if (htc && EqualsNoCase(renderModel, "{htc}vr_tracker_vive_1_0") && info_.model.rfind("VIVE Tracker 3.0", 0) == 0)
-          renderModel = "{htc}vr_tracker_vive_3_0";
+        const std::string renderModel =
+            TrackerRenderModel(info_.renderModel.empty() ? "{htc}vr_tracker_vive_1_0" : info_.renderModel, htc, info_.model);
         const std::string profile = htc || info_.inputProfile.empty() ? "{htc}/input/vive_tracker_profile.json" : info_.inputProfile;
         const std::string registered = RegisteredType();
         props->SetStringProperty(c, Prop_ManufacturerName_String, info_.manufacturer.empty() ? "HTC" : info_.manufacturer.c_str());
@@ -1995,6 +2001,7 @@ class Provider : public IServerTrackedDeviceProvider {
       AssignWandHands(updates);
       UpdateHostHead(updates, now);
       HandleCommands();
+      PublishSensors();
       if (now - lastSettings_ >= 0.25) {
         lastSettings_ = now;
         TickBaseStations(now);
@@ -2285,6 +2292,13 @@ class Provider : public IServerTrackedDeviceProvider {
   std::string warnedRoom_;
   double lastSnapshot_ = -1e300;
   double lastTelemetry_ = -1e300;
+  // Clients watching a device's sensors (WatchSensors), and the devices being diagnosed for them
+  struct SensorWatch { std::string serial; double until = 0; };
+  static constexpr double kSensorLease = 5, kSensorsKept = 600;  // s
+  static constexpr size_t kMaxSensorWatches = 8;
+  std::map<uint64_t, SensorWatch> sensorWatches_;
+  std::map<std::string, double> diagnosed_;  // when each was last watched
+  double lastSensors_ = -1e300;
   std::string recording_;  // the settings page's recording, while on
   // openhouse-overlay: settings it set on a host with no settings page (by SteamVR key), and
   // what ApplyTuning last applied (published to it).
@@ -2568,6 +2582,52 @@ class Provider : public IServerTrackedDeviceProvider {
     b.d->SetAutoHand(da > db ? L : R);
   }
 
+  // {"cmd":"sensors","serial":"LHR-...","on":B,"restart":B}: that client gets {"type":"sensors"} for the device
+  // (common/sensor_report_json.hpp) ten times a second. It lapses kSensorLease after the last one, so a client
+  // that is gone doesn't leave the driver counting.
+  void WatchSensors(uint64_t client, const nlohmann::json& j) {
+    const auto text = j.find("serial");
+    if (!session_ || text == j.end() || !text->is_string()) return;
+    const std::string serial = text->get<std::string>();
+    const auto flag = [&](const char* key, bool otherwise) {
+      const auto it = j.find(key);
+      return it != j.end() && it->is_boolean() ? it->get<bool>() : otherwise;
+    };
+    if (!flag("on", true)) {
+      if (const auto it = sensorWatches_.find(client); it != sensorWatches_.end() && it->second.serial == serial) it->second.until = 0;
+      return;
+    }
+    if (sensorWatches_.size() >= kMaxSensorWatches && !sensorWatches_.count(client)) return;
+    sensorWatches_[client] = {serial, SteadyNow() + kSensorLease};
+    if (flag("restart", false)) session_->DiagnoseSensors(serial, true);
+  }
+
+  void PublishSensors() {
+    const double now = SteadyNow();
+    if ((sensorWatches_.empty() && diagnosed_.empty()) || now - lastSensors_ < 0.1) return;
+    lastSensors_ = now;
+    std::set<std::string> wanted;
+    for (auto it = sensorWatches_.begin(); it != sensorWatches_.end();)
+      if (now > it->second.until) it = sensorWatches_.erase(it);
+      else wanted.insert((it++)->second.serial);
+    // A device nobody watches is still followed for a while: another one, or another page, then back again.
+    for (const auto& serial : wanted) diagnosed_[serial] = now;
+    std::erase_if(diagnosed_, [&](const auto& d) {
+      if (now - d.second < kSensorsKept) return false;
+      session_->StopDiagnosing(d.first);
+      return true;
+    });
+    for (const auto& serial : wanted) {
+      auto report = session_->DiagnoseSensors(serial);
+      if (!report) continue;
+      report->renderModel = RenderModel(report->renderModel);
+      report->renderModel = TrackerRenderModel(report->renderModel, true, report->model);
+      const std::string line = lh::telemetry::SensorReportJson(*report).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+      for (const auto& [client, watch] : sensorWatches_)
+        if (watch.serial == serial) g_telemetry.Reply(client, line);
+    }
+  }
+
   void HandleCommands() {
     for (const auto& c : g_telemetry.TakeCommands()) {
       const nlohmann::json j = nlohmann::json::parse(c.json, nullptr, false);
@@ -2575,6 +2635,11 @@ class Provider : public IServerTrackedDeviceProvider {
       // openhouse-headpose's stream: no reply, no log line
       if (j.value("cmd", "") == "hostPose") {
         TakeHostPoses(j, hostClock_);
+        continue;
+      }
+      // the Sensor check page's subscription, renewed every second or so: no log line either
+      if (j.value("cmd", "") == "sensors") {
+        WatchSensors(c.client, j);
         continue;
       }
       nlohmann::json reply = {{"type", "reply"}, {"ok", false}};

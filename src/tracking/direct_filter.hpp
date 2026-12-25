@@ -106,6 +106,7 @@ class DirectFilter {
   double gravityTolerance = 0.49033249999999996;
   uint64_t gatedRows = 0;
   int lastOutliers = 0;          // last Update: optical rows beyond gateSigma, before gating
+  std::vector<int> lastGated;    // last gated Update: the rows it left out (reflections, a bad sensor)
   double lastWorstSigma = 0;     // last Update: largest |innovation| / predicted sigma
   // Whole frames rejected as throwing the device far (see Update), and the current run.
   static constexpr double kFrameRejectMove = 0.10;  // m
